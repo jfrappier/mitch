@@ -112,3 +112,22 @@ func TestTerraformErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestTerraformRefusesAKVAgeScan(t *testing.T) {
+	path := testDatabase(t)
+	runForTest("init")
+	saveTestScan(t, path, time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC),
+		`{"vault_address":"http://127.0.0.1:8200","only":"kv-age","namespaces":[{"path":"","kv_ages":[]}]}`)
+
+	outputDirectory := filepath.Join(t.TempDir(), "vault-terraform")
+	exitCode, stdout, stderr := runForTest("terraform", "--output-dir", outputDirectory)
+	if exitCode != exitcode.GeneralError {
+		t.Fatalf("expected exit code %d, got %d\nstderr: %s", exitcode.GeneralError, exitCode, stderr)
+	}
+	if stdout != "" || !strings.Contains(stderr, "KV age scan") || !strings.Contains(stderr, "full scan") {
+		t.Errorf("expected an error naming the KV age scan and the fix, got stdout %q stderr %q", stdout, stderr)
+	}
+	if _, err := os.Stat(outputDirectory); err == nil {
+		t.Errorf("no folder should be written for a KV age scan")
+	}
+}

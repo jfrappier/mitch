@@ -279,3 +279,48 @@ func TestListRedactedHidesPathWhenVaultNeverAnswers(t *testing.T) {
 		}
 	}
 }
+
+func TestReadRedactedSendsGetAndHidesPathOnHTTPError(t *testing.T) {
+	var seenMethod string
+	var seenPath string
+	client, logOutput := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		seenMethod = request.Method
+		seenPath = request.URL.Path
+		writer.WriteHeader(http.StatusForbidden)
+		io.WriteString(writer, `{"errors":["permission denied"]}`)
+	})
+
+	_, err := client.ReadRedacted(context.Background(), "read_kv_metadata", "", "secret/metadata/payroll/db", "secret/metadata/<redacted>")
+	if err == nil {
+		t.Fatal("expected an error for HTTP 403, got none")
+	}
+	if seenMethod != http.MethodGet || seenPath != "/v1/secret/metadata/payroll/db" {
+		t.Errorf("expected GET /v1/secret/metadata/payroll/db, got %s %s", seenMethod, seenPath)
+	}
+
+	for _, output := range []string{err.Error(), logOutput.String()} {
+		if strings.Contains(output, "payroll") {
+			t.Errorf("the real path leaked:\n%s", output)
+		}
+		if !strings.Contains(output, "secret/metadata/<redacted>") {
+			t.Errorf("expected the display path in:\n%s", output)
+		}
+	}
+}
+
+func TestReadRedactedReturnsDataField(t *testing.T) {
+	client, logOutput := newTestClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		io.WriteString(writer, `{"data":{"current_version":3}}`)
+	})
+
+	response, err := client.ReadRedacted(context.Background(), "read_kv_metadata", "", "secret/metadata/payroll", "secret/metadata/<redacted>")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if string(response.Data) != `{"current_version":3}` {
+		t.Errorf("unexpected data %s", response.Data)
+	}
+	if strings.Contains(logOutput.String(), "payroll") {
+		t.Errorf("the real path leaked into the debug log:\n%s", logOutput.String())
+	}
+}

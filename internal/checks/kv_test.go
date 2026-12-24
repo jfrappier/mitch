@@ -77,3 +77,43 @@ func TestKVPolicyGrantsOnlyList(t *testing.T) {
 		}
 	}
 }
+
+func TestKVMetadataPath(t *testing.T) {
+	mount := KVMount{Path: "secret/", Version: 2}
+	if got := KVMetadataPath(mount, "app/db"); got != "secret/metadata/app/db" {
+		t.Errorf("expected secret/metadata/app/db, got %q", got)
+	}
+}
+
+func TestKVAgePolicyGrantsOnlyListAndReadOnMetadata(t *testing.T) {
+	policy := RenderKVAgePolicy([]KVMount{{Path: "secret/", Version: 2}, {Path: "team/kv/", Version: 2}})
+
+	for _, expected := range []string{
+		"# " + KVAgePolicyName,
+		`path "secret/metadata/*" {`,
+		`path "team/kv/metadata/*" {`,
+		"read-secret-metadata",
+	} {
+		if !strings.Contains(policy, expected) {
+			t.Errorf("policy is missing %q:\n%s", expected, policy)
+		}
+	}
+	if strings.Count(policy, `capabilities = ["list", "read"]`) != 2 {
+		t.Errorf("expected exactly list and read on each mount:\n%s", policy)
+	}
+
+	// Only comment lines may mention data/ or sys/; no rule may grant them.
+	for _, line := range strings.Split(policy, "\n") {
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.Contains(line, "/data/") || strings.Contains(line, "\"sys/") {
+			t.Errorf("the KV age policy must not grant data/ or sys/, got line %q", line)
+		}
+		for _, forbidden := range []string{"create", "update", "delete", "sudo", "patch"} {
+			if strings.Contains(line, forbidden) {
+				t.Errorf("the KV age policy must only grant list and read, got line %q", line)
+			}
+		}
+	}
+}

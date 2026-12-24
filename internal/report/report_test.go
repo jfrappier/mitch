@@ -144,13 +144,16 @@ func TestBuildWithNothingCollected(t *testing.T) {
 	if built.AuditDevices != nil {
 		t.Errorf("audit devices must stay null when not collected, got %+v", built.AuditDevices)
 	}
+	if built.KVAge != nil {
+		t.Errorf("KV age must stay null when not collected, got %+v", built.KVAge)
+	}
 
 	// Every list except the "not collected" ones must be [] in JSON, never null.
 	encoded, err := json.Marshal(built)
 	if err != nil {
 		t.Fatalf("encoding failed: %v", err)
 	}
-	withoutNullable := strings.NewReplacer(`"kv_counts":null`, "", `"audit_devices":null`, "").Replace(string(encoded))
+	withoutNullable := strings.NewReplacer(`"kv_counts":null`, "", `"kv_age":null`, "", `"audit_devices":null`, "").Replace(string(encoded))
 	if strings.Contains(withoutNullable, "null") {
 		t.Errorf("unexpected null in:\n%s", encoded)
 	}

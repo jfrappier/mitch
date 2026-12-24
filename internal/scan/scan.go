@@ -27,7 +27,23 @@ type Options struct {
 
 	// MitchVersion is recorded in the inventory.
 	MitchVersion string
+
+	// Only limits the scan to one check. "" runs the full scan; OnlyKVAge
+	// runs only the KV v2 age scan (see kv_age.go).
+	Only string
+
+	// KVAgeMounts names the KV v2 mounts the KV age scan reads. When empty,
+	// the scan reads every KV v2 mount the token can see.
+	KVAgeMounts []checks.KVMount
+
+	// KVAgeNamespace is the Vault Enterprise namespace the KV age scan reads,
+	// "" for root. The KV age scan reads one namespace only, because finding
+	// namespaces needs a sys/ grant its policy does not have.
+	KVAgeNamespace string
 }
+
+// OnlyKVAge is the Options.Only value for the KV v2 age scan.
+const OnlyKVAge = "kv-age"
 
 // Scanner runs one scan. Create it with New and call Run once.
 type Scanner struct {
@@ -64,6 +80,7 @@ func (s *Scanner) Run(ctx context.Context) (*Inventory, error) {
 		StartedAt:      time.Now().UTC(),
 		VaultAddress:   s.client.Address(),
 		SudoRequested:  s.options.Sudo,
+		Only:           s.options.Only,
 		Preflight:      []PreflightResult{},
 		VersionHistory: []VersionHistoryEntry{},
 		Plugins:        []Plugin{},
@@ -72,13 +89,24 @@ func (s *Scanner) Run(ctx context.Context) (*Inventory, error) {
 		NotRequested:   []NotRequestedCheck{},
 	}
 
-	s.logger.Info("scan started", logging.FieldOperation, "scan", "vault_address", s.client.Address(), "sudo", s.options.Sudo, "count_kv", s.options.CountKV)
+	s.logger.Info("scan started", logging.FieldOperation, "scan", "vault_address", s.client.Address(), "sudo", s.options.Sudo, "count_kv", s.options.CountKV, "only", s.options.Only)
 
 	// Step 1: health. This tells us the version and edition, and stops the
 	// scan early if Vault is sealed.
 	err := s.readHealth(ctx)
 	if err != nil {
 		return nil, err
+	}
+
+	// The KV age scan runs on its own, with its own small policy, and skips
+	// every other check.
+	if s.options.Only == OnlyKVAge {
+		err = s.runKVAgeOnly(ctx)
+		if err != nil {
+			return nil, err
+		}
+		s.finish()
+		return s.inventory, nil
 	}
 
 	s.recordNotRequested()
@@ -120,6 +148,12 @@ func (s *Scanner) Run(ctx context.Context) (*Inventory, error) {
 		s.inventory.Namespaces = append(s.inventory.Namespaces, namespaceInventory)
 	}
 
+	s.finish()
+	return s.inventory, nil
+}
+
+// finish records the end time and logs that the scan is done.
+func (s *Scanner) finish() {
 	s.inventory.FinishedAt = time.Now().UTC()
 
 	s.logger.Info("scan finished",
@@ -128,8 +162,6 @@ func (s *Scanner) Run(ctx context.Context) (*Inventory, error) {
 		"skipped_checks", len(s.inventory.Skipped),
 		logging.FieldDurationMS, s.inventory.FinishedAt.Sub(s.inventory.StartedAt).Milliseconds(),
 	)
-
-	return s.inventory, nil
 }
 
 // readHealth calls GET sys/health. standbyok and perfstandbyok make standby

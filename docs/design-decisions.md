@@ -15,6 +15,14 @@ Each decision below says what was chosen, why, and what it means for you as a us
 **Decision:** Mitch counts secrets and folders in every KV v1 and v2 mount by listing key names, one request at a time. It records only the counts per mount, never key or folder names. The policy that allows this, `mitch-scanner-kv`, names each mount exactly instead of using a wildcard. Counting is on by default; `--kv=false` turns it off.
 **Impact:** Folder names, which can reveal what a Vault holds, stay out of the inventory and logs. For the same reason, policy findings never suggest replacing a glob with the exact folders in use. You run `mitch policy --kv2-mount <mount>` for your KV mounts and update the policy when you add one. Until you do, the scan exits with code 5 and names the command to run.
 
+## KV secret age is a separate scan that names secrets
+
+**Decision:** `mitch scan --only kv-age` reads every KV v2 secret's metadata and stores each secret's path with its created and updated times. It runs on its own, with its own policy: `list` and `read` on `<mount>/metadata/*`, nothing on `data/` and nothing in `sys/`. Mount discovery uses `sys/internal/ui/mounts`, which needs no grant. `custom_metadata` and the user who wrote each version are dropped as they are read. Names stay out of logs. See [KV secret age](kv-age.md).
+**Impact:** You can hand this scan a token that cannot read any secret value or any Vault configuration. A report without names could only say "a secret is 400 days old", not which one, so this report names them. KV metadata is not meant to hold secrets, so names are treated like the rest of the inventory: encrypted in the database, plain text only in output you ask for. The full scan still only counts secrets.
+
+**Decision:** Age is measured from `updated_time`, which Vault changes only when a new version is written, and counted to when the scan started.
+**Impact:** Editing metadata does not make a secret look fresh, and a report on an old scan never changes. The scan sends one request per secret, so large mounts take longer than the full scan's counting.
+
 ## One Go binary, no runtime
 
 **Decision:** Mitch is written in Go and ships as one static binary per platform (macOS arm64/amd64, Linux arm64/amd64, Windows amd64), plus a small Docker image.

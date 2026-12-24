@@ -15,12 +15,16 @@ import (
 
 // runReport summarizes one saved scan. With no --scan it uses the newest one.
 //
-//	mitch report [--scan ID] [--repo PATH] [--format markdown|json] [--output FILE.md|FILE.json] [--fail-on SEVERITY] [--db PATH] [--passphrase-file FILE]
+//	mitch report [--scan ID] [--repo PATH] [--format markdown|json] [--output FILE.md|FILE.json] [--fail-on SEVERITY]
+//	             [--kv-min-age-days N] [--db PATH] [--passphrase-file FILE]
 //
 // With --repo, it compares the scan with the Terraform in that local git
 // checkout. With --fail-on, it exits with code 4 when any finding, policy or
 // git, is at or above that severity, so a CI job can fail on it. The "no git
 // repository" finding is never counted, so CI without --repo can still pass.
+//
+// For a KV age scan ("mitch scan --only kv-age"), --kv-min-age-days lists
+// only the secrets at least that many days old.
 func runReport(runContext runContext, arguments []string) int {
 	flags := flag.NewFlagSet("mitch report", flag.ContinueOnError)
 	flags.SetOutput(runContext.stderr)
@@ -31,9 +35,15 @@ func runReport(runContext runContext, arguments []string) int {
 	repoPath := flags.String("repo", "", repoFlagUsage)
 	failOn := flags.String("fail-on", "", "exit with code 4 when any finding (except MITCH-GIT-001, no --repo) is at or above this severity: "+strings.Join(findings.Severities(), ", ")+"; default: never")
 
+	kvMinAgeDays := flags.Int("kv-min-age-days", 0, `for a "mitch scan --only kv-age" scan: list only KV secrets at least this many days old; default 0 lists every secret`)
+
 	exitCode, parsed := parseCommandFlags(runContext, flags, arguments)
 	if !parsed {
 		return exitCode
+	}
+	if *kvMinAgeDays < 0 {
+		fmt.Fprintf(runContext.stderr, "mitch report: --kv-min-age-days %d is negative; use 0 or more\n", *kvMinAgeDays)
+		return exitcode.UsageError
 	}
 
 	// Check the flags before asking for a passphrase, so a typo fails fast.
@@ -80,7 +90,13 @@ func runReport(runContext runContext, arguments []string) int {
 	if !loaded {
 		return exitCode
 	}
-	built := report.Build(*scanID, inventory, repo)
+	built := report.BuildWithOptions(*scanID, inventory, repo, report.Options{KVMinAgeDays: *kvMinAgeDays})
+	if *kvMinAgeDays > 0 && built.KVAge == nil {
+		reportLogger.Warn(`--kv-min-age-days does nothing here: this scan has no KV ages; run "mitch scan --only kv-age" to collect them`,
+			logging.FieldOperation, "report",
+			"scan_id", *scanID,
+		)
+	}
 
 	// Step 3: show it, and save it if --output was given.
 	rendered, err := renderReport(built)

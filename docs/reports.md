@@ -47,6 +47,7 @@ This also compares the scan with the Terraform in a local git checkout. Without 
 | Mounts by type | Secrets engines and auth methods counted by type, most common first. |
 | Secrets engines, Auth methods | Every mount, by namespace, with its type, plugin version and description. |
 | KV secrets | Secrets and folders per KV mount. "no, counts are a lower bound" means part of the mount could not be listed. |
+| KV secret age | Only for a KV age scan, which shows just this section and the scan gaps. See [KV secret age](kv-age.md#3-report-on-it). |
 | Registered plugins | Plugins added to the catalog by hand, not shipped with Vault. The SHA256 needs `--sudo`. Built-in plugins are counted by type. |
 | Deprecated | Mounts, and plugins registered by hand, that Vault marks as deprecated, pending removal or removed ([Vault deprecation](https://developer.hashicorp.com/vault/docs/updates/deprecation)). Only shown when there are any. |
 | ACL policies | Each policy's name and number of lines. The full text is in `mitch export`. |
@@ -55,7 +56,7 @@ This also compares the scan with the Terraform in a local git checkout. Without 
 
 If the scan skipped checks, Mitch also logs a warning that the report is incomplete. The counts leave out what could not be read, so "at least" is shown where a count may be low.
 
-> **Not built yet:** last-updated age of KV secrets, and unused policies.
+> **Not built yet:** unused policies.
 
 ## Output and files
 
@@ -68,7 +69,7 @@ If the scan skipped checks, Mitch also logs a warning that the report is incompl
 | `mitch report --output report.md` | Markdown | Markdown |
 | `mitch report --format json` | JSON, for piping into `jq` | no file |
 
-The file's format comes from its extension: `.json` or `.md`, in any case. Any other extension is rejected before the passphrase is read. Files are created readable only by you (`0600`). In JSON, every list is `[]` when empty, except `kv_counts` and `audit_devices`, which are `null` when the scan did not collect them.
+The file's format comes from its extension: `.json` or `.md`, in any case. Any other extension is rejected before the passphrase is read. Files are created readable only by you (`0600`). In JSON, every list is `[]` when empty, except `kv_counts`, `kv_age` and `audit_devices`, which are `null` when the scan did not collect them.
 
 ## Flags
 
@@ -79,6 +80,7 @@ The file's format comes from its extension: `.json` or `.md`, in any case. Any o
 | `--output FILE` | none | Also save to `FILE`: `.json` saves JSON, `.md` saves Markdown. |
 | `--repo PATH` | none | Compare the scan with the Terraform in this local git checkout. See [Comparing with git](git-drift.md). |
 | `--fail-on SEVERITY` | never | Exit with code 4 when any finding, policy or git, is at or above `critical`, `high`, `medium` or `low`. MITCH-GIT-001 (no `--repo`) is never counted. The report still prints. See [Policy findings](findings.md#2-fail-a-ci-job-on-findings). |
+| `--kv-min-age-days N` | `0` | For a KV age scan, list only secrets at least `N` days old. See [KV secret age](kv-age.md#3-report-on-it). |
 | `--db PATH`, `--passphrase-file FILE` | | See [Saving scans](saving-scans.md). |
 
 ## The output is plain text

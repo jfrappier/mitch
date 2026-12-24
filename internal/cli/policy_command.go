@@ -16,6 +16,9 @@ import (
 //	mitch policy --kv2-mount secret/   prints the KV counting policy for the
 //	                                   named mounts (repeat the flag; use
 //	                                   --kv1-mount for KV version 1 mounts)
+//	mitch policy --kv-age --kv2-mount secret/
+//	                                   prints the policy for
+//	                                   "mitch scan --only kv-age"
 //
 // Save the output to a file and load it with:
 //
@@ -25,6 +28,7 @@ func runPolicy(context runContext, arguments []string) int {
 	flags.SetOutput(context.stderr)
 
 	sudo := flags.Bool("sudo", false, "print the optional sudo add-on policy instead of the base policy")
+	kvAge := flags.Bool("kv-age", false, `print the policy for "mitch scan --only kv-age" for the --kv2-mount mounts`)
 
 	// kvMounts collects every --kv1-mount and --kv2-mount, in the order given.
 	kvMounts := []checks.KVMount{}
@@ -60,6 +64,10 @@ func runPolicy(context runContext, arguments []string) int {
 		return exitcode.UsageError
 	}
 
+	if *kvAge {
+		return printKVAgePolicy(context, *sudo, kvMounts)
+	}
+
 	switch {
 	case *sudo:
 		fmt.Fprint(context.stdout, checks.RenderSudoPolicy())
@@ -68,5 +76,27 @@ func runPolicy(context runContext, arguments []string) int {
 	default:
 		fmt.Fprint(context.stdout, checks.RenderBasePolicy())
 	}
+	return exitcode.Success
+}
+
+// printKVAgePolicy prints the policy for "mitch scan --only kv-age". It
+// needs at least one KV version 2 mount, because the policy names each mount.
+func printKVAgePolicy(context runContext, sudo bool, kvMounts []checks.KVMount) int {
+	if sudo {
+		fmt.Fprintln(context.stderr, "mitch policy: --sudo and --kv-age print different policies; run them separately")
+		return exitcode.UsageError
+	}
+	if len(kvMounts) == 0 {
+		fmt.Fprintln(context.stderr, "mitch policy: --kv-age needs at least one --kv2-mount, for example: mitch policy --kv-age --kv2-mount secret/")
+		return exitcode.UsageError
+	}
+	for _, mount := range kvMounts {
+		if mount.Version != 2 {
+			fmt.Fprintf(context.stderr, "mitch policy: --kv-age only works with KV version 2 mounts; KV version 1 keeps no metadata, so drop --kv1-mount %s\n", mount.Path)
+			return exitcode.UsageError
+		}
+	}
+
+	fmt.Fprint(context.stdout, checks.RenderKVAgePolicy(kvMounts))
 	return exitcode.Success
 }

@@ -136,3 +136,62 @@ func TestWriteOutputCreatesOwnerOnlyFile(t *testing.T) {
 		t.Errorf("expected the old content to be replaced, got %q", content)
 	}
 }
+
+func TestPolicyKVAgePrintsKVAgePolicy(t *testing.T) {
+	exitCode, stdout, stderr := runForTest("policy", "--kv-age", "--kv2-mount", "secret", "--kv2-mount", "team/kv")
+
+	if exitCode != exitcode.Success {
+		t.Fatalf("expected exit code %d, got %d\nstderr: %s", exitcode.Success, exitCode, stderr)
+	}
+	if !strings.Contains(stdout, "mitch-scanner-kv-age") || !strings.Contains(stdout, `path "secret/metadata/*"`) || !strings.Contains(stdout, `path "team/kv/metadata/*"`) {
+		t.Errorf("expected the KV age policy for both mounts, got:\n%s", stdout)
+	}
+	if strings.Count(stdout, `capabilities = ["list", "read"]`) != 2 {
+		t.Errorf("expected list and read on each mount, got:\n%s", stdout)
+	}
+}
+
+func TestPolicyKVAgeRejectsBadInput(t *testing.T) {
+	cases := [][]string{
+		{"policy", "--kv-age"},
+		{"policy", "--kv-age", "--kv1-mount", "legacy"},
+		{"policy", "--kv-age", "--sudo", "--kv2-mount", "secret"},
+	}
+	for _, arguments := range cases {
+		exitCode, stdout, stderr := runForTest(arguments...)
+		if exitCode != exitcode.UsageError {
+			t.Errorf("%v: expected exit code %d, got %d", arguments, exitcode.UsageError, exitCode)
+		}
+		if stdout != "" {
+			t.Errorf("%v: must print no policy on bad input, got:\n%s", arguments, stdout)
+		}
+		if !strings.Contains(stderr, "--kv") && !strings.Contains(stderr, "--sudo") {
+			t.Errorf("%v: expected an error message naming the flag, got %q", arguments, stderr)
+		}
+	}
+}
+
+func TestScanRejectsBadOnlyFlagCombinations(t *testing.T) {
+	cases := map[string][]string{
+		"unknown --only value":            {"scan", "--no-save", "--only", "policies"},
+		"--sudo with --only kv-age":       {"scan", "--no-save", "--only", "kv-age", "--sudo"},
+		"--kv with --only kv-age":         {"scan", "--no-save", "--only", "kv-age", "--kv=false"},
+		"--kv2-mount without --only":      {"scan", "--no-save", "--kv2-mount", "secret"},
+		"--namespace without --only":      {"scan", "--no-save", "--namespace", "team-a"},
+		"wildcard mount with --only":      {"scan", "--no-save", "--only", "kv-age", "--kv2-mount", "secret/*"},
+		"empty mount name with --only":    {"scan", "--no-save", "--only", "kv-age", "--kv2-mount", ""},
+		"extra argument with --only flag": {"scan", "--no-save", "--only", "kv-age", "extra"},
+	}
+	for name, arguments := range cases {
+		exitCode, stdout, stderr := runForTest(arguments...)
+		if exitCode != exitcode.UsageError {
+			t.Errorf("%s: expected exit code %d, got %d (stderr %q)", name, exitcode.UsageError, exitCode, stderr)
+		}
+		if stdout != "" {
+			t.Errorf("%s: expected no output, got %q", name, stdout)
+		}
+		if stderr == "" {
+			t.Errorf("%s: expected an error message on stderr", name)
+		}
+	}
+}

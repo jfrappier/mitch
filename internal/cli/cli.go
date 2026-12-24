@@ -50,14 +50,14 @@ type runContext struct {
 func commands() []command {
 	return []command{
 		{name: "init", summary: "Create the encrypted database that saves scans", run: runInit},
-		{name: "scan", summary: "Scan a Vault cluster and save the inventory (--no-save prints JSON instead)", run: runScan},
+		{name: "scan", summary: "Scan a Vault cluster and save the inventory (--no-save prints JSON; --only kv-age reads KV v2 secret ages)", run: runScan},
 		{name: "history", summary: "List saved scans", run: runHistory},
 		{name: "passphrase", summary: "Change the passphrase that protects the database", run: runPassphrase},
 		{name: "report", summary: "Summarize a saved scan (Markdown in the terminal, --output FILE.json or FILE.md to save)", run: runReport},
 		{name: "diff", summary: "Show what changed between two saved scans (--output FILE.json or FILE.md to save)", run: runDiff},
 		{name: "export", summary: "Print a saved scan as JSON (SARIF not built yet)", run: runExport},
 		{name: "terraform", summary: "Write Terraform, with import blocks, for the Vault config in a saved scan", run: runTerraform},
-		{name: "policy", summary: "Print the Vault policy Mitch needs (--sudo or --kv2-mount for add-ons)", run: runPolicy},
+		{name: "policy", summary: "Print the Vault policy Mitch needs (--sudo, --kv2-mount or --kv-age for add-ons)", run: runPolicy},
 		{name: "serve", summary: "Start the local read-only web UI over the saved scans", run: runServe},
 		{name: "version", summary: "Print the Mitch version", run: runVersion},
 		{name: "help", summary: "Show this help", run: runHelp},

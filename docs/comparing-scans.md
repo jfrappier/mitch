@@ -92,6 +92,8 @@ Some differences are not real changes in Vault. `mitch diff` lists a warning at 
 - **A part was collected in only one scan.** Audit devices and plugin runtimes need `--sudo`, server config is missing when the scan could not read it, and KV counts can be turned off with `--kv=false`. A part missing from either scan is not compared.
 - **The scans are of different Vault addresses.** The differences are then between two clusters.
 
+A [KV age scan](kv-age.md) can only be compared with another KV age scan. Comparing it with a full scan fails with an error, because every mount and policy would look removed.
+
 ## What is compared
 
 | Part | Matched across scans by |
@@ -104,6 +106,7 @@ Some differences are not real changes in Vault. `mitch diff` lists a warning at 
 | Secrets engines, auth methods | mount path |
 | ACL policies | name |
 | KV counts | mount path |
+| KV secret age (KV age scans only) | mount and secret path |
 
 A mount that was disabled and enabled again at the same path shows as changed, with a new `accessor` and `uuid`.
 

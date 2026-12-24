@@ -43,6 +43,9 @@ type Report struct {
 	// KVCounts is null when the scan did not count KV secrets.
 	KVCounts []KVRow `json:"kv_counts"`
 
+	// KVAge is null unless the scan was "mitch scan --only kv-age".
+	KVAge *KVAgeSection `json:"kv_age"`
+
 	// RegisteredPlugins are plugins added to the catalog by hand. Built-in
 	// plugins ship with Vault and are only counted, in BuiltinPlugins.
 	RegisteredPlugins []PluginRow   `json:"registered_plugins"`
@@ -89,6 +92,8 @@ type ScanInfo struct {
 	Enterprise    bool      `json:"enterprise"`
 	ClusterName   string    `json:"cluster_name"`
 	SudoRequested bool      `json:"sudo_requested"`
+	// Only is "" for a full scan, or "kv-age" for a KV age scan.
+	Only string `json:"only,omitempty"`
 }
 
 // Summary holds the headline numbers.
@@ -221,6 +226,22 @@ const (
 // drift.ReadRepo, or nil when no --repo was given; the report then gets the
 // one "no git repository" finding.
 func Build(scanID string, inventory scan.Inventory, repo *drift.Repo) Report {
+	return BuildWithOptions(scanID, inventory, repo, Options{})
+}
+
+// Options changes what a report shows.
+type Options struct {
+	// KVMinAgeDays lists only KV secrets at least this many days old in the
+	// KV age section. 0 lists every secret.
+	KVMinAgeDays int
+}
+
+// BuildWithOptions is Build with report options.
+//
+// A KV age scan ("mitch scan --only kv-age") reads no policies and no
+// mounts, so its report has no policy or git findings: checking would only
+// produce findings about data the scan never collected.
+func BuildWithOptions(scanID string, inventory scan.Inventory, repo *drift.Repo, options Options) Report {
 	built := Report{
 		Scan: ScanInfo{
 			ID:            scanID,
@@ -232,6 +253,7 @@ func Build(scanID string, inventory scan.Inventory, repo *drift.Repo) Report {
 			Enterprise:    inventory.Health.Enterprise,
 			ClusterName:   inventory.Health.ClusterName,
 			SudoRequested: inventory.SudoRequested,
+			Only:          inventory.Only,
 		},
 		MountTypes:        []TypeCount{},
 		SecretsEngines:    []MountRow{},
@@ -248,9 +270,22 @@ func Build(scanID string, inventory scan.Inventory, repo *drift.Repo) Report {
 	addNamespaces(&built, inventory.Namespaces)
 	addPlugins(&built, inventory.Plugins)
 	addAuditDevices(&built, inventory.AuditDevices)
-	addFindings(&built, findings.Analyze(inventory))
-	addGit(&built, repo, inventory)
-	sortBySeverity(built.Findings)
+	addKVAges(&built, inventory, options.KVMinAgeDays)
+
+	isKVAgeScan := inventory.Only == scan.OnlyKVAge
+	if isKVAgeScan {
+		built.Findings = []findings.Finding{}
+		built.PoliciesNotAnalyzed = []findings.NotAnalyzed{}
+		built.UnknownMountCheckSkipped = []string{}
+		built.Git = GitSection{RepoGiven: repo != nil, NotChecked: []drift.NotChecked{}, NotCompared: []string{"a KV age scan reads no policies or mounts, so there is nothing to compare with git"}}
+		if repo != nil {
+			built.Git.Path = repo.Path
+		}
+	} else {
+		addFindings(&built, findings.Analyze(inventory))
+		addGit(&built, repo, inventory)
+		sortBySeverity(built.Findings)
+	}
 
 	built.MountTypes = countMountTypes(built.SecretsEngines, built.AuthMethods)
 	built.Summary.Namespaces = len(inventory.Namespaces)

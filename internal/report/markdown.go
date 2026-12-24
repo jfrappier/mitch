@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/jfrappier/mitch/internal/scan"
 )
 
 // timeLayout is how times are shown in the report (always UTC).
@@ -13,6 +15,15 @@ const timeLayout = "2006-01-02 15:04:05 UTC"
 // in a terminal and renders as tables on GitHub or in a wiki.
 func WriteMarkdown(output io.Writer, built Report) error {
 	text := &strings.Builder{}
+
+	// A KV age scan reads only KV v2 metadata, so its report shows only that.
+	if built.Scan.Only == scan.OnlyKVAge {
+		writeHeader(text, built)
+		writeGaps(text, built)
+		writeKVAge(text, built)
+		_, err := io.WriteString(output, text.String())
+		return err
+	}
 
 	writeHeader(text, built)
 	writeSummary(text, built)
@@ -45,6 +56,10 @@ func writeHeader(text *strings.Builder, built Report) {
 	fmt.Fprintf(text, "- Version: %s (%s)\n", built.Scan.VaultVersion, edition)
 	if built.Scan.ClusterName != "" {
 		fmt.Fprintf(text, "- Cluster: %s\n", built.Scan.ClusterName)
+	}
+	if built.Scan.Only == scan.OnlyKVAge {
+		fmt.Fprintf(text, "- Scan type: KV age only (--only kv-age)\n")
+		return
 	}
 	fmt.Fprintf(text, "- Sudo checks: %s\n", yesNo(built.Scan.SudoRequested))
 }
@@ -232,6 +247,69 @@ func writeKVCounts(text *strings.Builder, built Report) {
 		rows = append(rows, []string{count.Namespace, count.Mount, fmt.Sprintf("v%d", count.KVVersion), fmt.Sprint(count.Secrets), fmt.Sprint(count.Folders), complete})
 	}
 	writeTable(text, []string{"Namespace", "Mount", "KV", "Secrets", "Folders", "Complete"}, rows)
+}
+
+// dateLayout is how KV secret dates are shown (always UTC).
+const dateLayout = "2006-01-02"
+
+// writeKVAge writes the KV age bands per mount, then the secrets at least
+// --kv-min-age-days old, oldest first.
+func writeKVAge(text *strings.Builder, built Report) {
+	fmt.Fprintf(text, "\n## KV secret age\n\n")
+	if built.KVAge == nil {
+		fmt.Fprintf(text, "Not collected.\n")
+		return
+	}
+	if len(built.KVAge.Mounts) == 0 {
+		fmt.Fprintf(text, "No KV v2 mounts were read.\n")
+		return
+	}
+
+	fmt.Fprintf(text, "Age is days since the secret's newest version was written, counted to when the scan started.\n\n")
+	mountRows := [][]string{}
+	for _, mount := range built.KVAge.Mounts {
+		complete := "yes"
+		if !mount.Complete {
+			complete = "no"
+		}
+		mountRows = append(mountRows, []string{
+			mount.Namespace,
+			mount.Mount,
+			fmt.Sprintf("%d of %d", mount.MetadataRead, mount.SecretsListed),
+			fmt.Sprint(mount.Under30Days),
+			fmt.Sprint(mount.From30To89Days),
+			fmt.Sprint(mount.From90To364Days),
+			fmt.Sprint(mount.Days365OrMore),
+			fmt.Sprint(mount.OldestAgeDays),
+			complete,
+		})
+	}
+	writeTable(text, []string{"Namespace", "Mount", "Read", "Under 30 days", "30-89 days", "90-364 days", "365+ days", "Oldest (days)", "Complete"}, mountRows)
+
+	if built.KVAge.MinAgeDays > 0 {
+		fmt.Fprintf(text, "\n### Secrets %d days old or more\n\n", built.KVAge.MinAgeDays)
+	} else {
+		fmt.Fprintf(text, "\n### Secrets, oldest first\n\n")
+	}
+	if len(built.KVAge.Secrets) == 0 {
+		fmt.Fprintf(text, "None.\n")
+		return
+	}
+
+	secretRows := [][]string{}
+	for _, secret := range built.KVAge.Secrets {
+		secretRows = append(secretRows, []string{
+			secret.Namespace,
+			secret.Mount,
+			secret.Path,
+			fmt.Sprint(secret.AgeDays),
+			secret.UpdatedTime.UTC().Format(dateLayout),
+			secret.CreatedTime.UTC().Format(dateLayout),
+			fmt.Sprint(secret.CurrentVersion),
+			secret.State,
+		})
+	}
+	writeTable(text, []string{"Namespace", "Mount", "Path", "Age (days)", "Updated", "Created", "Version", "State"}, secretRows)
 }
 
 func writePlugins(text *strings.Builder, built Report) {

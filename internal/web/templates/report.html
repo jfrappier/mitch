@@ -9,6 +9,29 @@
 <p class="error">This scan skipped {{len .Skipped}} check(s), so parts of this report are missing. See <a href="#gaps">Scan gaps</a>.</p>
 {{end}}
 
+{{if .KVAge}}
+<h2 id="kv-age">KV secret age</h2>
+<p>Age is days since the secret's newest version was written, counted to when the scan started.</p>
+{{if .KVAge.Mounts}}
+<div class="table-wrap"><table>
+<thead><tr><th>Namespace</th><th>Mount</th><th>Read</th><th>Under 30 days</th><th>30-89 days</th><th>90-364 days</th><th>365+ days</th><th>Oldest (days)</th><th>Complete</th></tr></thead>
+<tbody>{{range .KVAge.Mounts}}<tr><td>{{.Namespace}}</td><td>{{.Mount}}</td><td>{{.MetadataRead}} of {{.SecretsListed}}</td><td>{{.Under30Days}}</td><td>{{.From30To89Days}}</td><td>{{.From90To364Days}}</td><td>{{.Days365OrMore}}</td><td>{{.OldestAgeDays}}</td><td>{{if .Complete}}yes{{else}}no{{end}}</td></tr>{{end}}</tbody>
+</table></div>
+<h3>Secrets, oldest first</h3>
+{{if .KVAge.Secrets}}
+<div class="table-wrap"><table>
+<thead><tr><th>Namespace</th><th>Mount</th><th>Path</th><th>Age (days)</th><th>Updated</th><th>Created</th><th>Version</th><th>State</th></tr></thead>
+<tbody>{{range .KVAge.Secrets}}<tr><td>{{.Namespace}}</td><td>{{.Mount}}</td><td><code>{{.Path}}</code></td><td>{{.AgeDays}}</td><td>{{when .UpdatedTime}}</td><td>{{when .CreatedTime}}</td><td>{{.CurrentVersion}}</td><td>{{.State}}</td></tr>{{end}}</tbody>
+</table></div>
+{{else}}
+<p>None.</p>
+{{end}}
+{{else}}
+<p>No KV v2 mounts were read.</p>
+{{end}}
+{{end}}
+
+{{if ne .Scan.Only "kv-age"}}
 <h2>Summary</h2>
 <div class="table-wrap"><table>
 <tbody>
@@ -126,6 +149,8 @@
 <thead><tr><th>Version</th><th>Previous</th><th>Installed</th><th>Build date</th></tr></thead>
 <tbody>{{range .VersionHistory}}<tr><td>{{.Version}}</td><td>{{.PreviousVersion}}</td><td>{{.TimestampInstalled}}</td><td>{{.BuildDate}}</td></tr>{{end}}</tbody>
 </table></div>
+{{end}}
+
 {{end}}
 
 {{if or .Skipped .NotRequested}}

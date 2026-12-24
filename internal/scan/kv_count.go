@@ -165,18 +165,32 @@ func (s *Scanner) preflightKV(ctx context.Context, namespace string, kvMounts []
 	return allowedByMount, nil
 }
 
-// walkKVMount lists every folder in one KV mount and counts what it finds.
+// kvWalkResult is what one walk of a KV mount found.
+type kvWalkResult struct {
+	// Secrets and Folders count the keys found.
+	Secrets int
+	Folders int
+
+	// ListRequests counts the LIST calls sent; FailedFolders counts the ones
+	// that failed with HTTP 4xx. FirstFailure is the first of those failures.
+	ListRequests  int
+	FailedFolders int
+	FirstFailure  *vaultclient.RequestError
+}
+
+// visitSecretFunc is called once for each secret key a walk finds.
+// secretPath is relative to the mount, for example "app/db/password".
+// Returning an error stops the walk and the scan.
+type visitSecretFunc func(secretPath string) error
+
+// walkKVKeys lists every folder in one KV mount, one LIST at a time.
+// When visitSecret is not nil, it is called once for every secret key found.
 //
 // A folder that cannot be listed (any HTTP 4xx) is counted as a failure and
 // the walk carries on with the rest of the mount. Anything else, such as
 // Vault going away or HTTP 500, stops the scan.
-func (s *Scanner) walkKVMount(ctx context.Context, namespace string, mount checks.KVMount) (KVCount, error) {
-	count := KVCount{Mount: mount.Path, KVVersion: mount.Version, Complete: true}
-
-	startTime := time.Now()
-	listRequests := 0
-	failedFolders := 0
-	var firstFailure *vaultclient.RequestError
+func (s *Scanner) walkKVKeys(ctx context.Context, namespace string, mount checks.KVMount, visitSecret visitSecretFunc) (kvWalkResult, error) {
+	result := kvWalkResult{}
 
 	// foldersToList holds folders not listed yet, relative to the mount.
 	// "" is the top of the mount.
@@ -188,22 +202,22 @@ func (s *Scanner) walkKVMount(ctx context.Context, namespace string, mount check
 		foldersToList = foldersToList[:lastIndex]
 
 		if strings.Count(folder, "/") > maxKVFolderDepth {
-			return count, fmt.Errorf("KV mount %s in namespace %s has folders nested deeper than %d levels; stopping to avoid a runaway walk",
+			return result, fmt.Errorf("KV mount %s in namespace %s has folders nested deeper than %d levels; stopping to avoid a runaway walk",
 				mount.Path, namespaceLabel(namespace), maxKVFolderDepth)
 		}
 
 		keys, err := s.listKVFolder(ctx, namespace, mount, folder)
-		listRequests++
+		result.ListRequests++
 		if err != nil {
 			requestError, isRequestError := vaultclient.AsRequestError(err)
 			isClientError := isRequestError && requestError.StatusCode >= 400 && requestError.StatusCode < 500
 			if !isClientError {
-				return count, fmt.Errorf("scan stopped while counting secrets in KV mount %s: %w", mount.Path, err)
+				return result, fmt.Errorf("scan stopped while listing secrets in KV mount %s: %w", mount.Path, err)
 			}
 
-			failedFolders++
-			if firstFailure == nil {
-				firstFailure = requestError
+			result.FailedFolders++
+			if result.FirstFailure == nil {
+				result.FirstFailure = requestError
 			}
 			continue
 		}
@@ -211,17 +225,41 @@ func (s *Scanner) walkKVMount(ctx context.Context, namespace string, mount check
 		for _, key := range keys {
 			isFolder := strings.HasSuffix(key, "/")
 			if isFolder {
-				count.Folders++
+				result.Folders++
 				foldersToList = append(foldersToList, folder+key)
-			} else {
-				count.Secrets++
+				continue
+			}
+
+			result.Secrets++
+			if visitSecret != nil {
+				err = visitSecret(folder + key)
+				if err != nil {
+					return result, err
+				}
 			}
 		}
 	}
 
-	if failedFolders > 0 {
+	return result, nil
+}
+
+// walkKVMount lists every folder in one KV mount and counts what it finds.
+// See walkKVKeys for how failures are handled.
+func (s *Scanner) walkKVMount(ctx context.Context, namespace string, mount checks.KVMount) (KVCount, error) {
+	count := KVCount{Mount: mount.Path, KVVersion: mount.Version, Complete: true}
+	startTime := time.Now()
+
+	// nil: only count, do nothing else with each secret.
+	walk, err := s.walkKVKeys(ctx, namespace, mount, nil)
+	count.Secrets = walk.Secrets
+	count.Folders = walk.Folders
+	if err != nil {
+		return count, err
+	}
+
+	if walk.FailedFolders > 0 {
 		count.Complete = false
-		s.recordKVFailure(namespace, mount, failedFolders, listRequests, firstFailure)
+		s.recordKVFailure(checks.CheckKVCount, namespace, mount, walk.FailedFolders, walk.ListRequests, walk.FirstFailure)
 	}
 
 	s.logger.Info("counted secrets in KV mount",
@@ -231,8 +269,8 @@ func (s *Scanner) walkKVMount(ctx context.Context, namespace string, mount check
 		"kv_version", mount.Version,
 		"secrets", count.Secrets,
 		"folders", count.Folders,
-		"list_requests", listRequests,
-		"failed_folders", failedFolders,
+		"list_requests", walk.ListRequests,
+		"failed_folders", walk.FailedFolders,
 		"complete", count.Complete,
 		logging.FieldDurationMS, time.Since(startTime).Milliseconds(),
 	)
@@ -271,15 +309,18 @@ func (s *Scanner) listKVFolder(ctx context.Context, namespace string, mount chec
 }
 
 // recordKVFailure adds one skipped entry for a mount where some folders could
-// not be listed. One entry per mount keeps the list short on big trees.
-func (s *Scanner) recordKVFailure(namespace string, mount checks.KVMount, failedFolders int, listRequests int, firstFailure *vaultclient.RequestError) {
+// not be listed, for the given check. One entry per mount keeps the list short on big trees.
+func (s *Scanner) recordKVFailure(checkName string, namespace string, mount checks.KVMount, failedFolders int, listRequests int, firstFailure *vaultclient.RequestError) {
 	nextStep := firstFailure.NextStep
 	if firstFailure.StatusCode == http.StatusForbidden {
 		nextStep = kvNextStep(mount)
+		if checkName == checks.CheckKVAge {
+			nextStep = kvAgeNextStep(mount)
+		}
 	}
 
 	s.inventory.Skipped = append(s.inventory.Skipped, SkippedCheck{
-		Check:      checks.CheckKVCount,
+		Check:      checkName,
 		Namespace:  namespace,
 		Path:       checks.KVPolicyPath(mount),
 		HTTPStatus: firstFailure.StatusCode,

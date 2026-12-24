@@ -27,7 +27,7 @@ People often ask how to run reports in Vault, but Vault is not a CMDB or an inve
 
 | | |
 | --- | --- |
-| **Scan** | Secrets engines, auth methods, plugins (built in or registered by hand), server configuration, audit devices, namespaces (Enterprise), ACL policies, and KV secret counts. |
+| **Scan** | Secrets engines, auth methods, plugins (built in or registered by hand), server configuration, audit devices, namespaces (Enterprise), ACL policies, and KV secret counts. A separate [KV age scan](docs/kv-age.md) reports when each KV v2 secret was last updated, with a token that can only read metadata. |
 | **Report** | A summary of one scan, in the terminal as Markdown, or saved as Markdown or JSON. |
 | **Findings** | Risky ACL policies, such as root-equivalent grants, write access to policies or mounts, and denies that do not block what they seem to. `--fail-on` fails a CI job on them. |
 | **Git drift** | `--repo` compares a scan with the Terraform in your git checkout: policies and mounts in Vault but not in git, in git but not in Vault, or different. |
@@ -76,7 +76,7 @@ mitch serve                         # browse it in your browser
 
 ## Design principles
 
-- **Read-only.** Mitch never writes to Vault and never reads secret values. KV secrets are counted, never named.
+- **Read-only.** Mitch never writes to Vault and never reads secret values. The full scan counts KV secrets without naming them; the opt-in KV age scan names them so you can find old ones.
 - **One binary, nothing to install.** A single Go binary for macOS, Linux and Windows, plus a small Docker image.
 - **Encrypted at rest.** Scans are encrypted with a key that only your passphrase unlocks. See [How Mitch protects your data](docs/data-security.md).
 - **Least privilege.** Mitch prints the exact Vault policy it needs. Endpoints that need `sudo` are skipped unless you opt in with `--sudo`.
