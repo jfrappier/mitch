@@ -43,6 +43,11 @@ on:
         description: "Version to release, such as v0.1.0. The tag must not exist yet."
         required: true
         type: string
+      skip_macos_run_check:
+        description: "Skip running the darwin arm64 binary on a GitHub macOS machine. Only for when GitHub has no macOS arm64 capacity. The binary is still built, checksummed and attested."
+        required: false
+        type: boolean
+        default: false
   pull_request:
 
 # Every job starts with read-only access. Jobs that publish ask for more.
@@ -205,9 +210,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { runner: macos-latest, file: mitch-darwin-arm64, expected_arch: arm64 }
-          - { runner: ubuntu-24.04-arm, file: mitch-linux-arm64, expected_arch: aarch64 }
+        # The macOS entry is left out only when a run by hand sets
+        # skip_macos_run_check. On tag pushes and pull requests the input is
+        # empty, so both entries always run.
+        # Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#fromjson
+        include: ${{ fromJSON(inputs.skip_macos_run_check && '[{"runner":"ubuntu-24.04-arm","file":"mitch-linux-arm64","expected_arch":"aarch64"}]' || '[{"runner":"macos-latest","file":"mitch-darwin-arm64","expected_arch":"arm64"},{"runner":"ubuntu-24.04-arm","file":"mitch-linux-arm64","expected_arch":"aarch64"}]') }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/download-artifact@v8
@@ -453,6 +460,7 @@ jobs:
           TAG: ${{ needs.version.outputs.version }}
           EVENT_NAME: ${{ github.event_name }}
           COMMIT: ${{ github.sha }}
+          SKIPPED_MACOS: ${{ inputs.skip_macos_run_check && 'true' || 'false' }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "push" ]; then
@@ -460,9 +468,16 @@ jobs:
           else
             tag_option=(--target "$COMMIT")
           fi
+          # Say so in the release notes when the macOS binary was not run.
+          notes_option=()
+          if [ "$SKIPPED_MACOS" = "true" ]; then
+            echo "::warning::mitch-darwin-arm64 was not run on macOS before this release (skip_macos_run_check)"
+            notes_option=(--notes "Note: mitch-darwin-arm64 was built, checksummed and attested, but not run on a macOS machine before release, because GitHub had no macOS arm64 capacity.")
+          fi
           gh release create "$TAG" dist/mitch-* dist/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" \
             "${tag_option[@]}" \
             --title "Mitch ${TAG}" \
-            --generate-notes
+            --generate-notes \
+            "${notes_option[@]}"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY"
