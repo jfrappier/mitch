@@ -123,6 +123,10 @@ Then watch the run on the [Actions tab](https://github.com/jfrappier/mitch/actio
 
 The run checks that it is on `main`, that the version looks like `v0.1.0`, and that the tag does not exist yet, and stops with an error if any of these fails. It builds and checks everything exactly as a tag push does, then creates the tag on the `main` commit it built, at the same moment it creates the release ([`gh release create --target`](https://cli.github.com/manual/gh_release_create)). If any step fails, no tag and no release are created. The image may already be on GHCR by then; running the workflow again with the same version replaces it.
 
+#### When GitHub has no macOS arm64 machine
+
+The release runs `mitch-darwin-arm64` on a GitHub macOS arm64 machine before publishing. When GitHub has no capacity, that job is cancelled with "The job was not acquired by Runner of type hosted even after multiple attempts", and no release is created. To release anyway, run the workflow by hand as above and tick **skip_macos_run_check**. The darwin arm64 binary is still built, checksummed and attested; it is just not run on a Mac first, and the release notes say so. Tag pushes and pull requests always run the macOS check.
+
 ### After the first release only: make the image public
 
 GitHub makes a new package private ([docs](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#configuring-visibility-of-packages-for-your-personal-account)), so nobody else can pull it until you change this once:
