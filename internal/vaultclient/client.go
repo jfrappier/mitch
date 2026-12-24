@@ -148,6 +148,23 @@ func (c *Client) ListRedacted(ctx context.Context, operation string, namespace s
 	return c.sendRequest(ctx, request)
 }
 
+// ReadRedacted sends GET /v1/<path>, like Read, but never shows the real path
+// in logs or errors. displayPath is shown instead, for example
+// "secret/metadata/<redacted>".
+//
+// Mitch uses this to read KV v2 secret metadata, because secret names can
+// reveal what a Vault holds (see docs/logging.md).
+func (c *Client) ReadRedacted(ctx context.Context, operation string, namespace string, path string, displayPath string) (*Response, error) {
+	request := request{
+		operation:   operation,
+		namespace:   namespace,
+		method:      methodGet,
+		path:        path,
+		displayPath: displayPath,
+	}
+	return c.sendRequest(ctx, request)
+}
+
 // CheckOwnCapabilities sends PUT /v1/sys/capabilities-self, which returns
 // the capabilities the current token has on each of the given paths.
 // It changes nothing in Vault.

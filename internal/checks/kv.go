@@ -108,3 +108,69 @@ func RenderKVPolicy(mounts []KVMount) string {
 
 	return output.String()
 }
+
+// CheckKVAge is the check that reads KV v2 secret metadata to report when
+// each secret was created and last changed. Like CheckKVCount, it is not in
+// All(), because its policy path depends on the mount path.
+const CheckKVAge = "kv_secret_age"
+
+// KVAgePolicyName is the name of the policy for "mitch scan --only kv-age".
+const KVAgePolicyName = "mitch-scanner-kv-age"
+
+// Docs for the endpoints the KV age scan uses.
+const (
+	kvV2ReadMetadataDocsURL = "https://developer.hashicorp.com/vault/api-docs/secret/kv/kv-v2#read-secret-metadata"
+	uiMountsDocsURL         = "https://developer.hashicorp.com/vault/api-docs/system/internal-ui-mounts"
+)
+
+// KVMetadataPath returns the path of one secret's metadata in a KV v2
+// mount. secretPath is relative to the mount, such as "app/db/password".
+//
+// GET on this path returns the secret's created and updated times and its
+// version history, never the secret value.
+func KVMetadataPath(mount KVMount, secretPath string) string {
+	return mount.Path + "metadata/" + secretPath
+}
+
+// RenderKVAgePolicy returns the HCL text of the KV age policy for the given
+// KV v2 mounts. It grants "list" and "read" on each mount's metadata/ path
+// only: key names, timestamps and version numbers, never secret values.
+//
+// No sys/ grant is needed. Vault lets a token that has any capability inside
+// a mount read that mount's type from sys/internal/ui/mounts.
+func RenderKVAgePolicy(mounts []KVMount) string {
+	var output strings.Builder
+
+	header := []string{
+		"# " + KVAgePolicyName,
+		"#",
+		"# Policy for \"mitch scan --only kv-age\". It lets Mitch list secret names",
+		"# and read secret metadata (created and updated times, version numbers)",
+		"# in KV version 2 mounts. It grants nothing on data/, so Mitch cannot",
+		"# read secret values. Reading metadata also returns any custom_metadata",
+		"# set on a secret; Mitch does not keep it.",
+		"# Write it in the namespace that holds these mounts.",
+	}
+	for _, line := range header {
+		output.WriteString(line)
+		output.WriteString("\n")
+	}
+
+	for _, mount := range mounts {
+		output.WriteString("\n")
+		fmt.Fprintf(&output, "# list secret names and read secret metadata in KV v2 mount %s\n", mount.Path)
+		output.WriteString("# " + kvV2ListDocsURL + "\n")
+		output.WriteString("# " + kvV2ReadMetadataDocsURL + "\n")
+		fmt.Fprintf(&output, "path %q {\n", KVPolicyPath(mount))
+		output.WriteString("  capabilities = [\"list\", \"read\"]\n")
+		output.WriteString("}\n")
+	}
+
+	return output.String()
+}
+
+// UIMountsDocsURL links to the docs for sys/internal/ui/mounts, which the
+// KV age scan uses to find KV v2 mounts without a sys/ grant.
+func UIMountsDocsURL() string {
+	return uiMountsDocsURL
+}

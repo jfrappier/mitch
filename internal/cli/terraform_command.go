@@ -12,6 +12,7 @@ import (
 
 	"github.com/jfrappier/mitch/internal/exitcode"
 	"github.com/jfrappier/mitch/internal/logging"
+	"github.com/jfrappier/mitch/internal/scan"
 	"github.com/jfrappier/mitch/internal/terraform"
 )
 
@@ -71,6 +72,16 @@ func runTerraform(runContext runContext, arguments []string) int {
 	inventory, exitCode, loaded := loadInventory(ctx, terraformLogger, opened, *scanID)
 	if !loaded {
 		return exitCode
+	}
+
+	// A KV age scan reads no mounts or policies, so there is nothing to write.
+	if inventory.Only == scan.OnlyKVAge {
+		terraformLogger.Error("this scan is a KV age scan, which reads no mounts or policies, so there is no Terraform to write",
+			logging.FieldOperation, "terraform",
+			"scan_id", *scanID,
+			"next_step", `pass --scan with the id of a full scan (run "mitch scan" without --only)`,
+		)
+		return exitcode.GeneralError
 	}
 
 	// Step 2: build the configuration.

@@ -33,6 +33,7 @@ const (
 	SectionAuthMethods    = "auth_methods"
 	SectionACLPolicies    = "acl_policies"
 	SectionKVCounts       = "kv_counts"
+	SectionKVAges         = "kv_ages"
 )
 
 // ScanRef identifies one of the two scans being compared.
@@ -109,6 +110,13 @@ const missingValue = "(none)"
 
 // Compare lists what changed from the "from" scan to the "to" scan.
 func Compare(fromID string, from scan.Inventory, toID string, to scan.Inventory) (Result, error) {
+	// A KV age scan reads only KV v2 metadata. Compared with a full scan,
+	// every mount, policy and plugin would look removed or added.
+	if from.Only != to.Only {
+		return Result{}, fmt.Errorf("cannot compare scan %s (%s) with scan %s (%s): compare two full scans, or two KV age scans",
+			fromID, scanKind(from), toID, scanKind(to))
+	}
+
 	result := Result{
 		From:     scanRef(fromID, from),
 		To:       scanRef(toID, to),
@@ -275,6 +283,15 @@ func compareNamespaces(from []scan.NamespaceInventory, to []scan.NamespaceInvent
 				return nil, err
 			}
 			perNamespace = append(perNamespace, counts)
+		}
+
+		// KV ages are null unless the scan was "mitch scan --only kv-age".
+		if fromNamespace.KVAges != nil && toNamespace.KVAges != nil {
+			secrets, err := compareItems(SectionKVAges, flattenKVSecrets(fromNamespace.KVAges), flattenKVSecrets(toNamespace.KVAges), kvSecretKey)
+			if err != nil {
+				return nil, err
+			}
+			perNamespace = append(perNamespace, secrets)
 		}
 
 		for _, section := range perNamespace {
@@ -499,6 +516,37 @@ func mountKey(mount scan.Mount) (string, string, error) {
 
 func kvCountKey(count scan.KVCount) (string, string, error) {
 	return count.Mount, fmt.Sprintf("%s (%d secrets, %d folders)", count.Mount, count.Secrets, count.Folders), nil
+}
+
+// kvSecretWithMount is one KV secret's metadata together with its mount,
+// so secrets from every mount can be compared as one list.
+type kvSecretWithMount struct {
+	Mount string `json:"mount"`
+	scan.KVSecretAge
+}
+
+// flattenKVSecrets lists the secrets of every mount in one list.
+func flattenKVSecrets(mounts []scan.KVAge) []kvSecretWithMount {
+	secrets := []kvSecretWithMount{}
+	for _, mount := range mounts {
+		for _, secret := range mount.Secrets {
+			secrets = append(secrets, kvSecretWithMount{Mount: mount.Mount, KVSecretAge: secret})
+		}
+	}
+	return secrets
+}
+
+func kvSecretKey(secret kvSecretWithMount) (string, string, error) {
+	fullPath := secret.Mount + secret.Path
+	return fullPath, fullPath, nil
+}
+
+// scanKind names the kind of scan, for error messages.
+func scanKind(inventory scan.Inventory) string {
+	if inventory.Only == scan.OnlyKVAge {
+		return "KV age scan"
+	}
+	return "full scan"
 }
 
 func auditDeviceKey(device scan.AuditDevice) (string, string, error) {

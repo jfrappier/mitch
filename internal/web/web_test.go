@@ -324,3 +324,40 @@ func TestNewAccessTokenIsRandom(t *testing.T) {
 		t.Errorf("tokens must be 64 hex characters and differ: %q %q", first, second)
 	}
 }
+
+func TestReportPageForKVAgeScan(t *testing.T) {
+	scans := newFakeScans()
+	updated := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	ageScan := scan.Inventory{
+		StartedAt:    time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		VaultAddress: "http://127.0.0.1:8200",
+		Health:       scan.Health{Version: "2.2.2"},
+		Only:         scan.OnlyKVAge,
+		Namespaces: []scan.NamespaceInventory{{
+			Path:     "",
+			KVCounts: []scan.KVCount{{Mount: "secret/", KVVersion: 2, Secrets: 1, Complete: true}},
+			KVAges: []scan.KVAge{{Mount: "secret/", SecretsListed: 1, Complete: true, Secrets: []scan.KVSecretAge{
+				{Path: "app/<b>db</b>", CreatedTime: updated, UpdatedTime: updated, CurrentVersion: 3},
+			}}},
+		}},
+	}
+	scans.summaries = append(scans.summaries, store.ScanSummary{ID: "age3", StartedAt: ageScan.StartedAt, FinishedAt: ageScan.StartedAt})
+	scans.inventories["age3"] = ageScan
+
+	testServer := newTestServer(t, scans)
+	response, body := get(t, testServer, "/scans/age3", true)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("HTTP %d:\n%s", response.StatusCode, body)
+	}
+	for _, expected := range []string{"KV secret age", "1 of 1", "<td>365</td>", "app/&lt;b&gt;db&lt;/b&gt;", "active"} {
+		if !strings.Contains(body, expected) {
+			t.Errorf("KV age report is missing %q:\n%s", expected, body)
+		}
+	}
+	// A KV age scan shows only KV age, not empty inventory sections.
+	for _, unexpected := range []string{"<h2>Summary</h2>", "Git comparison", "<h2>Secrets engines</h2>", "<b>db</b>"} {
+		if strings.Contains(body, unexpected) {
+			t.Errorf("KV age report should not contain %q:\n%s", unexpected, body)
+		}
+	}
+}

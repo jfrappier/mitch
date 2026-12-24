@@ -9,7 +9,8 @@ Mitch saves each scan in a local SQLite file, encrypted with a key that only you
 
 - Mount, auth method, plugin, namespace and configuration details from Vault.
 - ACL policy text.
-- The number of secrets and folders in each KV mount. Key and folder names are not stored.
+- The number of secrets and folders in each KV mount. A full scan does not store key or folder names.
+- For a KV age scan (`mitch scan --only kv-age`) only: each KV v2 secret's path, created and updated times, current version, and whether that version is deleted or destroyed. See [KV secret age](kv-age.md).
 - The Vault address that was scanned.
 
 All of this is encrypted. Only each scan's id and its start, finish and save times are stored in the clear, so `mitch history` can list scans.
@@ -17,12 +18,13 @@ All of this is encrypted. Only each scan's id and its start, finish and save tim
 ## What Mitch never stores
 
 - Secret values. Mitch never reads them.
-- KV key and folder names. Mitch counts them and drops the names.
+- KV key and folder names from a full scan. Mitch counts them and drops the names.
+- KV `custom_metadata`, and the Vault user who wrote each secret version. The KV age scan drops them as it reads them.
 - Vault tokens or your passphrase.
 
 ## Why path names are sensitive
 
-Vault's own docs warn that key names are not filtered by policy and can contain sensitive information ([KV v2 list](https://developer.hashicorp.com/vault/api-docs/secret/kv/kv-v2#list-secrets)). An inventory of path names is also a map for an attacker. Mitch never records them, and redacts them in logs (see [Logging](logging.md)).
+Vault's own docs warn that key names are not filtered by policy and can contain sensitive information ([KV v2 list](https://developer.hashicorp.com/vault/api-docs/secret/kv/kv-v2#list-secrets)). An inventory of path names is also a map for an attacker. The full scan never records them. The KV age scan records them, because a list of old secrets is useless without their names; they are encrypted with the rest of the scan. Both redact them in logs (see [Logging](logging.md)).
 
 ## Encryption at rest
 

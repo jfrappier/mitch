@@ -86,6 +86,7 @@ var sectionTitles = map[string]string{
 	SectionAuthMethods:    "Auth methods",
 	SectionACLPolicies:    "ACL policies",
 	SectionKVCounts:       "KV counts",
+	SectionKVAges:         "KV secret age",
 }
 
 // SectionTitle returns the heading for a section, or the raw name if there

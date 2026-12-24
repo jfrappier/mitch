@@ -362,3 +362,76 @@ func TestResultJSONHasStableEmptyLists(t *testing.T) {
 		t.Errorf("lists must be [] not null, so scripts can loop over them:\n%s", encoded)
 	}
 }
+
+// kvAgeScan returns a KV age scan with two secrets in secret/.
+func kvAgeScan() scan.Inventory {
+	updated := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	return scan.Inventory{
+		StartedAt:    time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC),
+		VaultAddress: "http://127.0.0.1:8200",
+		Health:       scan.Health{Version: "2.2.2", Initialized: true},
+		Plugins:      []scan.Plugin{},
+		Only:         scan.OnlyKVAge,
+		Namespaces: []scan.NamespaceInventory{{
+			Path:           "",
+			SecretsEngines: []scan.Mount{},
+			AuthMethods:    []scan.Mount{},
+			ACLPolicies:    []scan.Policy{},
+			KVCounts:       []scan.KVCount{{Mount: "secret/", KVVersion: 2, Secrets: 2, Complete: true}},
+			KVAges: []scan.KVAge{{Mount: "secret/", SecretsListed: 2, Complete: true, Secrets: []scan.KVSecretAge{
+				{Path: "app/db", CreatedTime: updated, UpdatedTime: updated, CurrentVersion: 1},
+				{Path: "old", CreatedTime: updated, UpdatedTime: updated, CurrentVersion: 2},
+			}}},
+		}},
+		Skipped: []scan.SkippedCheck{},
+	}
+}
+
+func TestKVSecretsAddedRemovedAndUpdated(t *testing.T) {
+	from := kvAgeScan()
+	to := cloneInventory(t, from)
+	to.Namespaces[0].KVAges[0].Secrets = []scan.KVSecretAge{
+		{Path: "app/db", CreatedTime: from.Namespaces[0].KVAges[0].Secrets[0].CreatedTime, UpdatedTime: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), CurrentVersion: 2},
+		{Path: "new", CreatedTime: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), UpdatedTime: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), CurrentVersion: 1},
+	}
+
+	result, err := Compare("a", from, "b", to)
+	if err != nil {
+		t.Fatalf("compare failed: %v", err)
+	}
+	section := findSection(t, result, "(root)", SectionKVAges)
+	if !reflect.DeepEqual(section.Added, []string{"secret/new"}) || !reflect.DeepEqual(section.Removed, []string{"secret/old"}) {
+		t.Errorf("expected secret/new added and secret/old removed, got %+v", section)
+	}
+	if len(section.Changed) != 1 || section.Changed[0].Key != "secret/app/db" {
+		t.Fatalf("expected secret/app/db changed, got %+v", section.Changed)
+	}
+	changedFields := []string{}
+	for _, field := range section.Changed[0].Fields {
+		changedFields = append(changedFields, field.Field)
+	}
+	if strings.Join(changedFields, ",") != "current_version,updated_time" {
+		t.Errorf("expected current_version and updated_time to change, got %v", changedFields)
+	}
+
+	var markdown bytes.Buffer
+	err = WriteMarkdown(&markdown, result)
+	if err != nil {
+		t.Fatalf("writing Markdown failed: %v", err)
+	}
+	if !strings.Contains(markdown.String(), "## KV secret age in namespace (root)") {
+		t.Errorf("expected a KV secrets heading:\n%s", markdown.String())
+	}
+}
+
+func TestKVAgeScanCannotBeComparedWithFullScan(t *testing.T) {
+	_, err := Compare("full1", baseInventory(), "age2", kvAgeScan())
+	if err == nil {
+		t.Fatal("expected comparing a full scan with a KV age scan to fail")
+	}
+	for _, expected := range []string{"full1 (full scan)", "age2 (KV age scan)"} {
+		if !strings.Contains(err.Error(), expected) {
+			t.Errorf("error should contain %q, got %q", expected, err.Error())
+		}
+	}
+}

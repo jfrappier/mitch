@@ -27,6 +27,9 @@ type Inventory struct {
 	// SudoRequested is true when the scan ran with --sudo.
 	SudoRequested bool `json:"sudo_requested"`
 
+	// Only is "" for a full scan, or "kv-age" for "mitch scan --only kv-age".
+	Only string `json:"only,omitempty"`
+
 	// Preflight lists every grant the token was checked for, and the result.
 	Preflight []PreflightResult `json:"preflight"`
 
@@ -132,6 +135,58 @@ type NamespaceInventory struct {
 	// null means "not collected" (counting was turned off, or the secrets
 	// engines could not be read); an empty list means "no KV mounts".
 	KVCounts []KVCount `json:"kv_counts"`
+
+	// KVAges has one entry per KV v2 mount read by "mitch scan --only kv-age".
+	// null means "not collected" (every other kind of scan); an empty list
+	// means "no KV v2 mounts".
+	KVAges []KVAge `json:"kv_ages"`
+}
+
+// KVAge is what the KV age scan found in one KV v2 mount: every secret's
+// path, when it was created and when it last got a new version.
+//
+// Mitch reads this from each secret's metadata. It never reads secret values,
+// and it does not keep custom_metadata or the created_by and last_updated_by
+// fields (which name the Vault user who wrote the secret).
+type KVAge struct {
+	// Mount is the mount path, for example "secret/".
+	Mount string `json:"mount"`
+
+	// SecretsListed is the number of secret keys found by listing the mount.
+	SecretsListed int `json:"secrets_listed"`
+
+	// Secrets has one entry per secret whose metadata was read, sorted by path.
+	Secrets []KVSecretAge `json:"secrets"`
+
+	// Complete is false when some folders could not be listed or some
+	// metadata could not be read. The reason is in the inventory's "skipped"
+	// list.
+	Complete bool `json:"complete"`
+}
+
+// KVSecretAge is the metadata Mitch keeps for one KV v2 secret.
+// Docs: https://developer.hashicorp.com/vault/api-docs/secret/kv/kv-v2#read-secret-metadata
+type KVSecretAge struct {
+	// Path is the secret's path inside the mount, for example "app/db".
+	Path string `json:"path"`
+
+	// CreatedTime is when the secret's first version was written.
+	CreatedTime time.Time `json:"created_time"`
+
+	// UpdatedTime is when the secret's newest version was written. Vault only
+	// changes it when a new version is written: editing metadata (such as
+	// custom_metadata or max_versions) or deleting a version leaves it alone.
+	UpdatedTime time.Time `json:"updated_time"`
+
+	// CurrentVersion is the newest version number. 0 means metadata was
+	// created for this path but no version was ever written.
+	CurrentVersion int `json:"current_version"`
+
+	// CurrentVersionDeleted is true when the newest version is soft-deleted
+	// (it can still be undeleted). CurrentVersionDestroyed is true when it
+	// was destroyed for good.
+	CurrentVersionDeleted   bool `json:"current_version_deleted"`
+	CurrentVersionDestroyed bool `json:"current_version_destroyed"`
 }
 
 // KVCount is how many secrets and folders one KV mount holds.

@@ -37,6 +37,8 @@ The policy grants only `list`: on `<mount>/metadata/*` for KV v2 and on `<mount>
 
 On Vault Enterprise, write this policy in the namespace that holds the mounts.
 
+To see when each KV v2 secret was created and last updated, run the separate KV age scan, which has its own policy. See [KV secret age](kv-age.md).
+
 ### Optional: sudo checks
 
 A few endpoints need the `sudo` capability: audit devices, registered plugin checksums, and plugin runtimes. Mitch skips them unless you pass `--sudo`. To use them, also load the add-on policy and include it in the token:
@@ -72,6 +74,7 @@ The scan is saved and its id is printed. Use `mitch history` and `mitch export` 
 | `--output FILE` | none | Also write the JSON to a file, in plain text. The file is created readable only by you (`0600`). |
 | `--db PATH`, `--passphrase-file FILE` | see [Saving scans](saving-scans.md) | Where to save, and how to unlock. |
 | `--timeout DURATION` | `10m` | Stop the scan if it takes longer than this, for example `30s` or `1h`. |
+| `--only kv-age` | off | Run only the KV age scan, with its own flags and policy. See [KV secret age](kv-age.md). |
 
 `VAULT_NAMESPACE` is ignored on purpose. Mitch always starts at the root namespace and, on Vault Enterprise, scans every child namespace it can see.
 

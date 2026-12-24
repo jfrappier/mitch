@@ -20,6 +20,7 @@ Mitch scans a HashiCorp Vault cluster, read-only, and saves an encrypted invento
 | Page | Command | What it covers |
 | --- | --- | --- |
 | [Comparing scans](comparing-scans.md) | `mitch diff` | What changed in Vault between two scans. |
+| [KV secret age](kv-age.md) | `mitch scan --only kv-age` | When each KV v2 secret was created and last updated, and which ones are N days old or more. |
 | [Generating Terraform](terraform.md) | `mitch terraform` | Write Terraform with import blocks, then let Terraform manage Vault. |
 | [The web UI](web-ui.md) | `mitch serve` | Browse scans, reports and changes in your browser. |
 | [Running in Docker](docker.md) | `docker run ... mitch` | Run the published image and keep the database on a volume. |
